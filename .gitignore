@@ -19,3 +19,7 @@ venv/
 _*/
 *.log
 *.png
+
+# bundle 自身不入库
+*.bundle
+推送说明.txt
