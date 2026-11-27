@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>分析结果</title>
+<style>
+  :root { --bg:#f4f6fa; --card:#fff; --ink:#1f2937; --sub:#6b7280; --line:#e5e7eb;
+          --blue:#2f5597; --red:#d9534f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font-family:"Microsoft YaHei","PingFang SC",sans-serif; font-size:14px; }
+  .wrap { max-width:1080px; margin:0 auto; padding:24px 16px 60px; }
+  h1 { font-size:19px; margin:0 0 4px; }
+  .stat { display:flex; gap:18px; flex-wrap:wrap; margin:10px 0; font-size:13px; color:var(--sub); }
+  .stat b { color:var(--ink); font-size:16px; }
+  .legend { font-size:12px; color:var(--sub); margin:8px 0 12px; }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:2px;
+              margin-right:4px; vertical-align:-1px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; background:#fff;
+          border:1px solid var(--line); border-radius:8px; }
+  th, td { border-bottom:1px solid var(--line); padding:7px 9px; text-align:left; vertical-align:top; }
+  th { background:#f0f3f9; font-weight:600; position:sticky; top:0; }
+  tr.wrong td { background:#fdecec; }
+  .tag-err { color:var(--red); font-weight:700; }
+  .path { color:var(--blue); font-size:12.5px; display:block; margin:1px 0; }
+  .src { color:var(--sub); font-size:11.5px; display:block; margin-top:3px; }
+  .pending { color:var(--sub); padding:40px; text-align:center; }
+  .actions { margin-top:14px; }
+  button { padding:9px 18px; border:none; border-radius:7px; font-size:14px; cursor:pointer;
+           background:var(--blue); color:#fff; margin-right:10px; }
+  button.ghost { background:#fff; border:1px solid var(--line); color:var(--ink); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>📋 分析结果</h1>
+  <div class="stat" id="stat">载入中…</div>
+  <div class="legend"><i style="background:#fdecec"></i>红行 = 错题　　蓝字 = 题库层次定位</div>
+  <div id="content"></div>
+  <div class="actions">
+    <button onclick="window.close()">关闭窗口</button>
+    <button class="ghost" onclick="location.href='/'">回到主页面</button>
+  </div>
+</div>
+<script>
+const ID = location.pathname.split('/').pop();
+const $ = id => document.getElementById(id);
+const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c =>
+  ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function render(res) {
+  const qs = res.题目 || [];
+  const nerr = qs.filter(q => q.错题).length;
+  $('stat').innerHTML =
+    '<span>学生 <b>' + esc(res.学生) + '</b></span><span>卷子 <b>' + esc(res.文件) +
+    '</b></span><span>题库 <b>' + esc(res.年级) + '</b></span>' +
+    '<span>识别题数 <b>' + qs.length + '</b></span>' +
+    '<span>错题 <b style="color:var(--red)">' + nerr + '</b></span>' +
+    '<span>时间 <b>' + esc(res.时间) + '</b></span>';
+  $('content').innerHTML = '<table><thead><tr>' +
+    '<th style="width:64px">题号</th><th style="width:52px">页</th>' +
+    '<th style="width:130px">考点</th><th>层次定位</th><th>题干摘要</th>' +
+    '</tr></thead><tbody>' + qs.map(q => {
+      const paths = (q.归属 || []).map(e => {
+        let html = '<span class="path">' + esc(e.学期) + ' › ' + esc(e.单元名) + ' › ' +
+                   esc(e.节名) + ' › <b>' + esc(e.题型名) + '</b></span>';
+        if (q.错题 && (e.来源 || []).length)
+          html += '<span class="src">可练素材：' +
+                  esc(e.来源.slice(0,3).map(s => s.split('/').pop()).join('、')) + '</span>';
+        return html;
+      }).join('') || '<span style="color:var(--sub)">未定位到题库结构</span>';
+      return '<tr class="' + (q.错题 ? 'wrong' : '') + '">' +
+        '<td><b>' + esc(q.题号) + '</b>' + (q.错题 ? '<br><span class="tag-err">错题</span>' : '') +
+        '</td><td>' + esc(q.页) + '</td><td>' + esc(q.考点) + '</td><td>' + paths + '</td>' +
+        '<td style="color:var(--sub);font-size:12px">' + esc(q.摘要) + '</td></tr>';
+    }).join('') + '</tbody></table>';
+}
+
+function load() {
+  fetch('/api/result?id=' + ID).then(r => r.json()).then(res => {
+    if (res.state === 'done') return render(res);
+    if (res.state === 'error') {
+      $('stat').textContent = '';
+      $('content').innerHTML = '<div class="pending">✖ ' + esc(res.error || '分析失败') + '</div>';
+      return;
+    }
+    // 本任务可能已结束（程序重启过），从历史记录里找
+    return fetch('/api/record/' + ID).then(r => r.json()).then(rec => {
+      if (rec && rec.题目) return render(rec);
+      $('content').innerHTML = '<div class="pending">分析进行中，本页会自动刷新…</div>';
+      setTimeout(load, 4000);
+    }).catch(() => {
+      $('content').innerHTML = '<div class="pending">分析进行中，本页会自动刷新…</div>';
+      setTimeout(load, 4000);
+    });
+  });
+}
+load();
+</script>
+</body>
+</html>

@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>数学卷错题层次定位</title>
+<style>
+  :root {
+    --bg: #f4f6fa; --card: #ffffff; --ink: #1f2937; --sub: #6b7280;
+    --line: #e5e7eb; --blue: #2f5597; --red: #d9534f; --green: #2e7d32;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font-family: "Microsoft YaHei", "PingFang SC", sans-serif; font-size: 14px; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 24px 16px 60px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .subtitle { color: var(--sub); font-size: 13px; margin-bottom: 18px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+          padding: 18px; margin-bottom: 16px; }
+  .row { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end; }
+  .field { display: flex; flex-direction: column; gap: 5px; min-width: 160px; }
+  .field label { font-size: 12px; color: var(--sub); }
+  select, input[type=text] { padding: 8px 10px; border: 1px solid var(--line);
+        border-radius: 6px; font-size: 14px; background: #fff; color: var(--ink); }
+  select:focus, input:focus { outline: 1.5px solid var(--blue); }
+  .dropzone { border: 2px dashed #b6c2d8; border-radius: 10px; padding: 34px;
+      text-align: center; color: var(--sub); cursor: pointer; transition: .15s; background:#fafbfe; }
+  .dropzone.drag { border-color: var(--blue); background: #eef3fb; color: var(--blue); }
+  .dropzone b { color: var(--ink); }
+  .filechip { display: inline-block; background: #eef3fb; color: var(--blue); border-radius: 6px;
+      padding: 4px 10px; margin: 4px 6px 0 0; font-size: 13px; }
+  button { padding: 9px 18px; border: none; border-radius: 7px; font-size: 14px; cursor: pointer; }
+  .btn-main { background: var(--blue); color: #fff; }
+  .btn-main:disabled { background: #9db0d3; cursor: not-allowed; }
+  .btn-ghost { background: #fff; border: 1px solid var(--line); color: var(--ink); }
+  .btn-green { background: var(--green); color: #fff; }
+  .progress { display: none; margin-top: 12px; }
+  .pbar { height: 8px; background: #e8edf5; border-radius: 4px; overflow: hidden; }
+  .pbar > div { height: 100%; width: 0%; background: var(--blue); transition: width .4s; }
+  .ptext { font-size: 12px; color: var(--sub); margin-top: 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { border-bottom: 1px solid var(--line); padding: 7px 9px; text-align: left;
+           vertical-align: top; }
+  th { background: #f0f3f9; font-weight: 600; position: sticky; top: 0; }
+  tr.wrong td { background: #fdecec; }
+  .tag-err { color: var(--red); font-weight: 700; }
+  .path { color: var(--blue); font-size: 12.5px; display: block; margin: 1px 0; }
+  .src { color: var(--sub); font-size: 11.5px; display: block; margin-top: 3px; }
+  .legend { font-size: 12px; color: var(--sub); margin: 8px 0 12px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px;
+              margin-right: 4px; vertical-align: -1px; }
+  .stat { display:flex; gap:18px; margin-bottom: 10px; font-size: 13px; color: var(--sub); }
+  .stat b { color: var(--ink); font-size: 16px; }
+  .settings { font-size: 13px; }
+  .settings .grid { display: none; margin-top: 10px; }
+  .settings.open .grid { display: flex; }
+  .hint { color: var(--sub); font-size: 12px; margin-top: 4px; }
+  .err-box { background:#fdecec; color:var(--red); padding:10px 12px; border-radius:6px;
+             margin-top:10px; font-size:13px; white-space:pre-wrap; }
+  .rec-list { font-size: 13px; }
+  .rec-list li { margin: 4px 0; }
+  .k-example { color: var(--sub); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="loadfail" style="display:none;background:#fdecec;color:var(--red);padding:10px 14px;border-radius:8px;margin-bottom:14px;font-size:13px"></div>
+  <h1>数学卷错题层次定位</h1>
+  <div class="subtitle">上传学生卷子 → 自动识别每道题 → 定位到题库「学期 › 单元 › 节 › 题型」层次 → 一键导出 Excel 报告</div>
+
+  <div class="card">
+    <div class="row">
+      <div class="field">
+        <label>学生年级（以学校进度教材为准）</label>
+        <select id="grade"></select>
+      </div>
+      <div class="field">
+        <label>学生姓名</label>
+        <input type="text" id="student" placeholder="如：周钰清">
+      </div>
+      <div class="field" style="flex:1">
+        <label>错题题号（逗号或空格隔开；题号按卷面印刷数字）</label>
+        <input type="text" id="wrong" placeholder="如：3,7,15">
+        <div class="hint" id="duphint"></div>
+      </div>
+    </div>
+    <div style="margin-top:14px" class="dropzone" id="drop">
+      把卷子拖到这里，或点击选择文件 —— 支持 <b>PDF</b> 与 <b>图片（jpg / png）</b>
+      <div id="filechips"></div>
+    </div>
+    <input type="file" id="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.bmp" style="display:none">
+    <div class="row" style="margin-top:14px">
+      <button class="btn-main" id="go">开始分析试卷</button>
+      <button class="btn-ghost" id="clear">清空</button>
+      <span class="field" style="flex-direction:row;align-items:center;gap:8px;margin-left:auto">
+        <label style="color:var(--sub);font-size:12px">识别模型</label>
+        <select id="model" style="width:180px"></select>
+      </span>
+    </div>
+    <div class="progress" id="prog">
+      <div class="pbar"><div id="pfill"></div></div>
+      <div class="ptext" id="ptext">准备中…</div>
+    </div>
+    <div class="err-box" id="errbox" style="display:none"></div>
+  </div>
+
+  <div class="card" id="resCard" style="display:none">
+    <div class="stat" id="stat"></div>
+    <div class="legend">
+      <i style="background:#fdecec"></i>红行 = 学生错题　　<i style="background:#eef3fb"></i>蓝字 = 题库层次定位（学期 › 单元 › 节 › 题型）
+    </div>
+    <div style="max-height:520px;overflow:auto;border:1px solid var(--line);border-radius:8px">
+      <table id="tbl">
+        <thead><tr>
+          <th style="width:64px">题号</th><th style="width:52px">页</th>
+          <th style="width:130px">考点</th><th>层次定位</th><th>题干摘要</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="align-items:center">
+      <b style="font-size:15px">分析记录</b>
+      <span style="color:var(--sub);font-size:12px" id="reccount"></span>
+      <button class="btn-green" id="excel" style="margin-left:auto">一键生成 Excel 报告</button>
+      <button class="btn-ghost" id="openfld">打开报告文件夹</button>
+    </div>
+    <ul class="rec-list" id="recs" style="margin:10px 0 0;padding-left:18px"></ul>
+  </div>
+
+  <div class="card settings" id="settings">
+    <a href="javascript:void(0)" id="setToggle">⚙ 高级设置（题库路径 / API Key / 模型默认值）</a>
+    <div class="grid" style="flex-direction:column;align-items:stretch">
+      <div class="field" style="width:100%">
+        <label>鲁教版（五四制）题库根目录 —— 八个学期共用，自动对应根目录下各年级文件夹</label>
+        <input type="text" id="lujiao_root" style="width:100%" placeholder="如 D:\中考数学题库\结构化3\鲁教版（五四制）初中数学">
+        <div class="hint">目录下应有 _结构树_分层作业\鲁教版五四制初中数学_分层作业_题型结构.json；路径无效时自动使用系统内置题库</div>
+      </div>
+      <div class="field" style="width:100%">
+        <label>中考复习题库目录 —— 目录下应有「解析版」子文件夹（专题 docx）</label>
+        <input type="text" id="zhongkao_dir" style="width:100%" placeholder="如 D:\中考数学题库\结构化2\中考数学一轮复习word">
+        <div class="hint">内置树缺失时，从该目录的解析版 docx 现场解析结构并缓存</div>
+      </div>
+      <div style="font-size:12px;color:var(--sub)" id="treestatus"></div>
+      <div class="row">
+        <div class="field" style="flex:1">
+          <label>智谱 API Key</label>
+          <input type="text" id="apikey" placeholder="粘贴智谱 API Key（留空则不修改）">
+        </div>
+        <div class="field">
+          <label>默认识别模型</label>
+          <select id="defmodel"></select>
+        </div>
+        <div class="field">
+          <label>&nbsp;</label>
+          <button class="btn-ghost" id="savecfg">保存设置</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let FILE = null, TASK = null, POLL = null, GRADES = [];
+
+const $ = id => document.getElementById(id);
+
+function init() {
+  fetch('/api/grades').then(r => r.json()).then(d => {
+    const eb = document.getElementById('loadfail');
+    if (eb) eb.style.display = 'none';
+    GRADES = d.grades;
+    const sel = $('grade');
+    const names = {
+      '初一上':'初一上（六年级上册）','初一下':'初一下（六年级下册）',
+      '初二上':'初二上（七年级上册）','初二下':'初二下（七年级下册）',
+      '初三上':'初三上（八年级上册）','初三下':'初三下（八年级下册）',
+      '初四上下':'初四上下（九年级上+下册）','中考复习':'中考复习（一轮复习 34 专题）'
+    };
+    d.grades.forEach(g => {
+      const o = document.createElement('option'); o.value = g; o.textContent = names[g] || g;
+      sel.appendChild(o);
+    });
+    const ms = $('model'), dm = $('defmodel');
+    (d.models || []).forEach(m => {
+      [ms, dm].forEach(s => {
+        const o = document.createElement('option'); o.value = m; o.textContent = m;
+        s.appendChild(o);
+      });
+    });
+    ms.value = d.default_model || 'glm-4.6v';
+    dm.value = d.default_model || 'glm-4.6v';
+    if (d.paths) {
+      $('lujiao_root').value = d.paths.lujiao_root || '';
+      $('zhongkao_dir').value = d.paths.zhongkao_dir || '';
+    }
+    if (d.tree_status) {
+      $('treestatus').innerHTML = '题库状态：' + Object.keys(d.tree_status).map(g =>
+        '<span style="margin-right:10px">' + esc(g) + ' <b style="color:' +
+        (d.tree_status[g].条目数 > 0 ? 'var(--green)' : 'var(--red)') + '">' +
+        d.tree_status[g].条目数 + '</b> 条</span>').join('');
+    }
+  }).catch(() => initFail());
+  loadRecords();
+  bindDrop();
+  $('file').addEventListener('change', e => { if (e.target.files[0]) setFile(e.target.files[0]); });
+  $('drop').addEventListener('click', () => $('file').click());
+  $('go').addEventListener('click', submit);
+  $('clear').addEventListener('click', reset);
+  $('excel').addEventListener('click', exportExcel);
+  $('openfld').addEventListener('click', revealFolder);
+  $('setToggle').addEventListener('click', () => $('settings').classList.toggle('open'));
+  $('savecfg').addEventListener('click', saveCfg);
+  $('wrong').addEventListener('input', dupCheck);
+}
+
+// 页面加载失败（窗口先于服务就绪 / 被代理拦截）时给出可见提示并自动重试
+let LOAD_RETRY = 0;
+function initFail() {
+  const eb = document.getElementById('loadfail');
+  if (!eb) return;
+  eb.style.display = 'block';
+  LOAD_RETRY += 1;
+  eb.textContent = '服务还没准备好（第 ' + LOAD_RETRY + ' 次重试中…），页面将自动恢复';
+  if (LOAD_RETRY <= 30) setTimeout(() => init(), 2000);
+  else eb.textContent = '多次加载失败：请关闭程序后重新双击 exe 打开';
+}
+
+function setFile(f) {
+  const ok = /\.(pdf|png|jpe?g|webp|bmp)$/i.test(f.name);
+  if (!ok) { alert('仅支持 PDF 或图片文件'); return; }
+  FILE = f;
+  $('filechips').innerHTML = '<span class="filechip">' + f.name + '（' +
+    (f.size / 1024 / 1024).toFixed(2) + ' MB）</span>';
+}
+
+function bindDrop() {
+  const dz = $('drop');
+  ['dragover','dragenter'].forEach(ev => dz.addEventListener(ev, e => {
+    e.preventDefault(); dz.classList.add('drag');
+  }));
+  ['dragleave','drop'].forEach(ev => dz.addEventListener(ev, e => {
+    e.preventDefault(); dz.classList.remove('drag');
+  }));
+  dz.addEventListener('drop', e => {
+    if (e.dataTransfer.files.length) setFile(e.dataTransfer.files[0]);
+  });
+}
+
+function dupCheck() {
+  const parts = $('wrong').value.split(/[,，、\s;；]+/).filter(x => x);
+  const dup = parts.filter((x, i) => parts.indexOf(x) !== i);
+  $('duphint').textContent = dup.length ? ('注意：这些题号重复出现，会按卷面同名题号全部标错 → ' + dup.join(', ')) : '';
+}
+
+function submit() {
+  const grade = $('grade').value, student = $('student').value.trim(),
+        wrong = $('wrong').value.trim(), model = $('model').value;
+  if (!grade) return alert('请先选择年级');
+  if (!FILE) return alert('请先拖入卷子文件');
+  if (!wrong) return alert('请填写错题题号');
+  const fd = new FormData();
+  fd.append('grade', grade); fd.append('student', student || '未署名');
+  fd.append('wrong', wrong); fd.append('model', model);
+  fd.append('file', FILE);
+  $('go').disabled = true;
+  $('prog').style.display = 'block';
+  $('errbox').style.display = 'none';
+  $('resCard').style.display = 'none';
+  $('pfill').style.width = '8%';
+  $('ptext').textContent = '上传中…';
+  fetch('/api/upload', { method: 'POST', body: fd })
+    .then(r => r.json().then(j => ({ ok: r.ok, j })))
+    .then(({ ok, j }) => {
+      if (!ok) throw new Error(j.error || '上传失败');
+      TASK = j.id;
+      $('ptext').textContent = '已开始分析…';
+      fetch('/api/watch', { method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: TASK }) });   // 页面在观看，完成后不再弹独立窗口
+      POLL = setInterval(poll, 3000);
+    })
+    .catch(e => fail(e.message));
+}
+
+function poll() {
+  fetch('/api/status?id=' + TASK).then(r => r.json()).then(st => {
+    if (st.state === 'error') { stop(); return fail(st.error || '分析失败'); }
+    const pct = st.state === 'done' ? 100
+      : st.state === 'judging' ? 75
+      : st.state === 'reading' ? (st.pages ? Math.min(20 + 70 * (st.found / Math.max(8, st.pages * 4)), 88) : 30)
+      : 15;
+    $('pfill').style.width = pct + '%';
+    $('ptext').textContent = st.progress || st.state;
+    if (st.state === 'done') { stop(); fetchResult(); }
+  }).catch(() => {});
+}
+function stop() { clearInterval(POLL); POLL = null; $('go').disabled = false; }
+
+function fail(msg) {
+  $('prog').style.display = 'none';
+  const eb = $('errbox'); eb.style.display = 'block'; eb.textContent = '✖ ' + msg;
+  $('go').disabled = false;
+}
+
+function fetchResult() {
+  fetch('/api/result?id=' + TASK).then(r => r.json()).then(res => {
+    if (res.state === 'error') return fail(res.error);
+    if (res.state !== 'done') return setTimeout(fetchResult, 1500);
+    $('prog').style.display = 'none';
+    render(res);
+    loadRecords();
+    // 结果直接在当前窗口展现：滚动到结果区并高亮提示
+    const card = $('resCard');
+    card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    card.style.transition = 'box-shadow .4s';
+    card.style.boxShadow = '0 0 0 3px rgba(47,85,151,.45)';
+    setTimeout(() => card.style.boxShadow = '', 2500);
+  });
+}
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"]/g, c =>
+    ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+}
+
+function render(res) {
+  $('resCard').style.display = 'block';
+  const qs = res.题目 || [];
+  const nerr = qs.filter(q => q.错题).length;
+  $('stat').innerHTML =
+    '<span>学生 <b>' + esc(res.学生) + '</b></span><span>卷子 <b>' + esc(res.文件) +
+    '</b></span><span>题库 <b>' + esc(res.年级) + '</b></span>' +
+    '<span>识别题数 <b>' + qs.length + '</b></span>' +
+    '<span>错题 <b style="color:var(--red)">' + nerr + '</b></span><span>时间 <b>' + esc(res.时间) + '</b></span>';
+  const tb = $('tbl').querySelector('tbody');
+  tb.innerHTML = qs.map(q => {
+    const paths = (q.归属 || []).map(e => {
+      let html = '<span class="path">' + esc(e.学期) + ' › ' + esc(e.单元名) + ' › ' +
+                 esc(e.节名) + ' › <b>' + esc(e.题型名) + '</b></span>';
+      if (q.错题 && (e.来源 || []).length)
+        html += '<span class="src">可练素材：' + esc(e.来源.slice(0, 3).map(s => s.split('/').pop()).join('、')) + '</span>';
+      return html;
+    }).join('') || '<span style="color:var(--sub)">未定位到题库结构</span>';
+    return '<tr class="' + (q.错题 ? 'wrong' : '') + '">' +
+      '<td><b>' + esc(q.题号) + '</b>' + (q.错题 ? '<br><span class="tag-err">错题</span>' : '') + '</td>' +
+      '<td>' + esc(q.页) + '</td><td>' + esc(q.考点) + '</td><td>' + paths + '</td>' +
+      '<td style="color:var(--sub);font-size:12px">' + esc(q.摘要) + '</td></tr>';
+  }).join('');
+}
+
+function reset() {
+  FILE = null; TASK = null;
+  $('filechips').innerHTML = ''; $('file').value = '';
+  $('resCard').style.display = 'none'; $('prog').style.display = 'none';
+  $('errbox').style.display = 'none';
+}
+
+function loadRecords() {
+  fetch('/api/records').then(r => r.json()).then(recs => {
+    const ul = $('recs');
+    ul.innerHTML = recs.slice().reverse().map(rc =>
+      '<li><b>' + esc(rc.学生) + '</b>　' + esc(rc.年级) + '　' + esc(rc.文件) +
+      '　错题 ' + esc((rc.错题 || []).join(',')) + '　<span style="color:var(--sub)">' + esc(rc.时间) +
+      '</span></li>').join('') || '<li style="color:var(--sub);list-style:none">暂无记录</li>';
+    $('reccount').textContent = '共 ' + recs.length + ' 份';
+  }).catch(() => {});
+}
+
+function revealFolder() {
+  fetch('/api/open_report_folder', { method: 'POST' });
+}
+
+function exportExcel() {
+  const a = document.createElement('a');
+  a.href = '/api/report.xlsx';
+  document.body.appendChild(a); a.click(); a.remove();
+  // 报告写完后自动弹出所在文件夹
+  setTimeout(revealFolder, 1200);
+}
+
+function saveCfg() {
+  const body = {};
+  if ($('apikey').value.trim()) body.api_key = $('apikey').value.trim();
+  body.default_model = $('defmodel').value;
+  body.lujiao_root = $('lujiao_root').value.trim();
+  body.zhongkao_dir = $('zhongkao_dir').value.trim();
+  fetch('/api/config', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body) })
+    .then(r => r.json())
+    .then(() => {
+      $('model').value = $('defmodel').value;
+      $('savecfg').textContent = '已保存 ✓';
+      setTimeout(() => $('savecfg').textContent = '保存设置', 1500);
+      setTimeout(() => location.reload(), 900);
+    });
+}
+
+try { init(); } catch (e) { if (typeof initFail === 'function') initFail(); }
+</script>
+</body>
+</html>
